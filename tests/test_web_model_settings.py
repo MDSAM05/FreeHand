@@ -380,6 +380,49 @@ def wait_editor(page, name):
     page.wait_for(f"document.querySelector('[aria-label=\"Connection name\"]')?.value === {json.dumps(name)}")
 
 
+def add_preset(page, preset):
+    page.eval(f"void openSettings('account', '{preset}')")
+    toggle = """document.querySelector('#dialog [aria-label="Use for new conversations"]')"""
+    page.wait_for(f"Boolean({toggle})")
+    page.eval(f"{toggle}.click()")
+    click(page, "Add connection", "#dialog .models-simple")
+    page.wait_for("$('toasts').textContent.includes('Connection added')")
+    assert not page.exceptions
+
+
+def test_add_openai_reuses_the_implicit_default_connection(client, chrome_page):
+    start(chrome_page, client, wb.create(client))
+    add_preset(chrome_page, "openai")
+    profiles = session.read_settings()["connections"]
+    assert list(profiles) == ["current"]
+    assert profiles["current"]["config"]["provider"] == "openai-responses"
+
+
+@pytest.mark.parametrize("preset", ["ollama", "anthropic"])
+def test_add_preset_reuses_only_the_matching_unfinished_service(client, chrome_page, preset, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    status, saved = wb.post(client, "connection", name="Ollama (local)",
+                            config={"provider": "anthropic", "auth": "api_key", "context_window": 64000})
+    assert status == 200
+    before = session.read_settings()
+    cid = saved["id"]
+    start(chrome_page, client, wb.create(client))
+    add_preset(chrome_page, preset)
+    after = session.read_settings()
+    assert after["active_connection"] == before["active_connection"]
+    profiles = after["connections"]
+    assert profiles[cid]["config"]["provider"] == "anthropic"
+    assert profiles[cid]["config"]["context_window"] == 64000
+    added = profiles.keys() - before["connections"].keys()
+    if preset == "ollama":
+        assert profiles[cid] == before["connections"][cid]
+        new_id, = added
+        assert profiles[new_id]["name"] == "Ollama (local) 2"
+        assert profiles[new_id]["config"]["api_base"] == "http://localhost:11434/v1"
+    else:
+        assert not added
+
+
 def test_add_edit_discover_and_switch_independent_connections(client, chrome_page, monkeypatch):
     calls = []
     monkeypatch.setattr(ui, "models_now", lambda cfg: calls.append(cfg.copy()) or ["local-a", "local-b"])
