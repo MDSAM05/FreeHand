@@ -74,6 +74,16 @@ def test_link_survives_wrapping_scrolling_resize_and_partial_repaint():
         assert draw() == "microsoft/FreeHand#1249"
 
 
+def test_scrollback_resolves_wrapped_links_and_discards_raw_osc():
+    log, renderer = screen(width=20)
+    url = "https://example.org/docs"
+    renderer.reply(f"See [microsoft/FreeHand#1250]({url}).")
+    log.write("\x1b]8;;https://example.org/raw\x07untrusted\x1b]8;;\x07\n")
+    rows = [log.scrollback_line(line) for line in log.lines]
+    assert "".join(linked_text(row, url) for row in rows) == "microsoft/FreeHand#1250"
+    assert rows[-2] == "untrusted"
+
+
 def test_right_click_copies_the_url_on_a_wrapped_line():
     log, renderer = screen(width=20)
     copied = []

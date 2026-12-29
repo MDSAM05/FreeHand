@@ -270,6 +270,21 @@ class ScreenLog:
             self._link_ids[href] = key
         return self._link_ids[href]
 
+    def scrollback_line(self, line: str) -> str:
+        """On exit the log goes straight to the terminal, bypassing the full-screen renderer."""
+        active = False
+
+        def resolve(match: re.Match[str]) -> str:
+            nonlocal active
+            close = "\x1b]8;;\x1b\\" if active else ""
+            link = RICH_LINK.fullmatch(match[0])
+            href = self.links.get(link[1]) if link else None
+            active = bool(href)
+            return close + (f"\x1b]8;id={link[1]};{href}\x1b\\" if link and href else "")
+
+        text = OSC.sub(resolve, MARKS.sub("", line.rsplit("\r", 1)[-1]))
+        return text + ("\x1b]8;;\x1b\\" if active else "")
+
     # a file for rich's Console
     def write(self, text: str) -> int:
         with self.lock:
